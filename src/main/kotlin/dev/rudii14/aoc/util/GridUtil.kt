@@ -14,3 +14,6 @@ fun <T> Grid<T>.get(pos: Point2) = this[pos.y][pos.x]
 fun <T> MutableGrid<T>.set(pos: Vector2, value: T) {
     this[pos.y.toInt()][pos.x.toInt()] = value
 }
+fun <T> MutableGrid<T>.set(pos: Point2, value: T) {
+    this[pos.y][pos.x] = value
+}
