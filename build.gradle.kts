@@ -1,3 +1,9 @@
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.time.Duration
+
 plugins {
     kotlin("jvm") version "2.3.0"
 }
@@ -20,19 +26,21 @@ tasks {
 
         // Read command-line arguments with default fallbacks
         val year = project.findProperty("year")?.toString() ?: "2026"
-        val day = project.findProperty("day")?.toString()?.padStart(2, '0') ?: "01"
+        val day = project.findProperty("day")?.toString() ?: "1"
+        val paddedDay = day.padStart(2, '0')
 
         val ktTemplateFile = file("templates/SolutionV1.kt.template")
         val packageName = "dev.rudii14.aoc.y$year"
-
         val ktOutputDir = file("src/main/kotlin/${packageName.replace('.', '/')}")
-        val ktOutputFile = file("$ktOutputDir/Day$day.kt")
-        val inputFileNames = listOf("day$day.in", "day${day}_test.in")
+        val ktOutputFile = file("$ktOutputDir/Day$paddedDay.kt")
+        val inputFileNames = listOf("day$paddedDay.in", "day${paddedDay}_test.in")
         val inputBaseDir = file("src/main/resources/input/y$year")
+        val inputUrl = "https://adventofcode.com/$year/day/$day/input"
 
         // Declare inputs and outputs so Gradle supports up-to-date checks
         inputs.file(ktTemplateFile)
         inputs.property("packageName", packageName)
+        inputs.property("url", inputUrl)
         outputs.file(ktOutputFile)
         val inputFiles = inputFileNames.map { file("$inputBaseDir/$it") }
 
@@ -49,8 +57,8 @@ tasks {
 
             val content = ktTemplateFile.readText()
                 .replace("{{PACKAGE_NAME}}", packageName)
-                .replace("{{TEST_FILE}}", inputFileNames[0])
-                .replace("{{INPUT_FILE}}", inputFileNames[1])
+                .replace("{{INPUT_FILE}}", inputFileNames[0])
+                .replace("{{TEST_FILE}}", inputFileNames[1])
 
             inputFiles.forEach { targetFile ->
                 if (targetFile.createNewFile()) {
@@ -59,6 +67,20 @@ tasks {
                     println("Skipped (already exists): ${targetFile.path}")
                 }
             }
+
+//            val client = HttpClient.newBuilder()
+//                .followRedirects(HttpClient.Redirect.NORMAL)
+//                .connectTimeout(Duration.ofSeconds(10))
+//                .build()
+//            val request = HttpRequest.newBuilder()
+//                .uri(URI.create(inputUrl))
+//                .GET()
+//                .build()
+//            val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+//            if (response.statusCode() !in 200..299) {
+//                throw GradleException("Failed to fetch URL (HTTP ${response.statusCode()}): $inputUrl ${response.body()}")
+//            }
+//            inputFiles.first().writeText(response.body())
 
             ktOutputFile.writeText(content)
             println("Successfully generated: ${ktOutputFile.path}")
