@@ -9,59 +9,45 @@ import java.util.PriorityQueue
 import kotlin.math.abs
 import kotlin.math.max
 
-private fun List<List<Char>>.traverse(start: Point2): List<Point2> {
-    val directions = listOf(
-        Point2(0, -1),
-        Point2(1, 0),
-        Point2(0, 1),
-        Point2(-1, 0)
-    )
+private val directions = listOf(
+    Point2(1, 0),
+    Point2(0, 1),
+    Point2(0, -1),
+    Point2(-1, 0)
+)
 
-    val visited = createMutableGrid(first().size, size) { false }
-
-    val queue = ArrayDeque<List<Point2>>()
-        .also { it.add(listOf(start)) }
-    while (queue.isNotEmpty()) {
-        val steps = queue.removeFirst()
-        val lastStep = steps.last()
-
-        if (visited.get(lastStep)) continue
-        if (this.get(lastStep) == '#') continue
-        if (this.get(lastStep) == 'S') return steps
-        visited.set(lastStep, true)
-        directions.forEach { queue.add(steps + (lastStep + it)) }
-    }
-
-    return emptyList()
-}
-
-private fun part01(input: String): ULong {
-    return input.split("\n\n")
-        .fold(1.toULong()) { acc, rawMap ->
-            val map = rawMap.split("\n").map { it.toList() }
-            val tmp = map[1].indices
-                .sumOf { x ->
-                    if (map[1][x] == '@') map.traverse(Point2(x, 1)).size - 1
-                    else 0
-                }
-            acc * tmp.toULong()
+private fun List<List<Char>>.extractLocations(idx: Int, char: Char): List<Point2> {
+    return this[idx].indices
+        .mapNotNull { x ->
+            if (this[idx][x] == char) Point2(x, idx)
+            else null
         }
 }
 
-private fun List<List<Char>>.traverse2(
-    starts: Set<Point2>,
-    ends: Set<Point2>
+private fun List<List<Char>>.preCompute(pos: Point2): Map<Point2, Int> {
+    val state = mutableMapOf<Point2, Int>()
+    val queue = PriorityQueue<Pair<Point2, Int>>(compareBy { it.second })
+    directions.forEach { dir -> queue.add(pos + dir to 0) }
+
+    while(queue.isNotEmpty()) {
+        val (currentPos, step) = queue.poll()
+
+        if (this[currentPos.y][currentPos.x] == '#') continue
+        if (state.containsKey(currentPos)) continue
+        state[currentPos] = step + 1
+        directions.forEach { queue.add(Pair(currentPos + it, step + 1)) }
+    }
+
+    return state
+}
+
+private fun List<List<Char>>.tryBroadcast(
+    starts: List<Point2>,
+    preComputedMaps: List<Map<Point2, Int>>,
 ): Int {
-    val directions = listOf(
-        Point2(1, 0),
-        Point2(0, 1),
-        Point2(0, -1),
-        Point2(-1, 0)
-    )
 
     data class Node(
-        val pos: Set<Point2>,
-        val steps: List<Int>,
+        val pos: List<Point2>,
         val cCost: Int,
         val hCost: Int
     ): Comparable<Node> {
@@ -72,68 +58,58 @@ private fun List<List<Char>>.traverse2(
         }
     }
 
-    fun heuristic(left: Set<Point2>, right: Set<Point2>): Int {
-        check(left.size == right.size)
-        return left.foldIndexed(0) { idx, acc, a ->
-            val b = right.elementAt(idx)
-            val tmp = abs(a.x - b.x) + abs(a.y - b.y)
-            max(acc, tmp)
+    fun remainingDistance(pos: List<Point2>): Int {
+        return pos.foldIndexed(0) { idx, acc, a ->
+            max(acc, preComputedMaps[idx][a]!!)
         }
     }
 
-    val visited = mutableSetOf<Set<Point2>>()
-    val gScore = mutableMapOf<Set<Point2>, Int>()
-
+    val visited = mutableSetOf<List<Point2>>()
     val queue = PriorityQueue<Node>()
-        .also { it.add(Node(starts, emptyList(), 0, heuristic(starts, ends))) }
+    Node(starts, 0, remainingDistance(starts))
+        .also(queue::add)
     while (queue.isNotEmpty()) {
-        val (currentPos, steps, cCost) = queue.poll()
+        val (currentPos, cCost) = queue.poll()
 
         if (!visited.add(currentPos)) continue
-        val checks = currentPos
-            .fold(true) { acc, pos ->
-                acc && this.get(pos) == 'S'
-            }
-        if (checks) {
-            return steps.size
-        }
-
-        directions.forEachIndexed { idx, dir ->
+        if (currentPos.all { this.get(it) == 'S' }) return cCost
+        directions.forEach { dir ->
             val newPos = currentPos
-                .map { cp -> (cp + dir).takeIf { this.get(it) != '#' } ?: cp }
-                .toSet()
-            if (currentPos == newPos) return@forEachIndexed
-            val tmpCost = cCost + 1
-            if (tmpCost >= (gScore[newPos] ?: Int.MAX_VALUE)) return@forEachIndexed
-            gScore[newPos] = tmpCost
-            queue.add(Node(newPos, steps + idx, tmpCost, heuristic(newPos, ends)))
+                .map { (it + dir).takeIf { x -> this.get(x) != '#' } ?: it }
+
+            queue.add(Node(newPos, cCost + 1, remainingDistance(newPos)))
         }
     }
 
     return 0
 }
 
-// TODO: suboptimal solution, last run is around 1hr
-private fun part02(input: String): ULong {
-    return input.split("\n\n")
+private fun String.solve(cb: (List<List<Char>>, List<Point2>, List<Map<Point2, Int>>) -> ULong): ULong {
+    return split("\n\n")
         .fold(1.toULong()) { acc, rawMap ->
             val map = rawMap.split("\n").map { it.toList() }
-            val startingPoints = map[1].indices
-                .mapNotNull { x ->
-                    if (map[1][x] == '@') Point2(x, 1)
-                    else null
-                }
-                .toSet()
+            val startingPoints = map.extractLocations(1, '@')
+            val preComputedSteps = map.extractLocations(map.lastIndex - 1, 'S')
+                .map { map.preCompute(it) }
 
-            val endingIdx = map.lastIndex - 1
-            val endingPoints = map[endingIdx].indices
-                .mapNotNull { x ->
-                    if (map[endingIdx][x] == 'S') Point2(x, endingIdx)
-                    else null
-                }
-                .toSet()
-            acc * map.traverse2(startingPoints, endingPoints).toULong()
+            acc * cb(map, startingPoints, preComputedSteps)
         }
+}
+
+private fun part01(input: String): ULong {
+    return input.solve { _, startingPoint, preComputedMap ->
+        preComputedMap
+            .mapIndexed { idx, m -> m[startingPoint[idx]] ?: 0  }
+            .sum()
+            .toULong()
+    }
+}
+
+private fun part02(input: String): ULong {
+    return input.solve { map, startingPoints, preComputedMap ->
+        map.tryBroadcast(startingPoints, preComputedMap)
+            .toULong()
+    }
 }
 
 fun main() {
